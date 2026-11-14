@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Reflection;
 using NUnit.Framework;
 using UnityEngine;
 using WireRole = frou01.UdonSharpPickupCable.Tests.FakeCable.WireRole;
@@ -514,7 +515,121 @@ namespace frou01.UdonSharpPickupCable.Tests
             Assert.That(eventLog, Is.Empty, "after disconnect");
         }
 
+        // ---- 初期接続（TerminalのStart） ----
+
+        [Test]
+        public void StartConnectsPartnersSetOnBothSidesOnce()
+        {
+            FakeCable writer = CreateFake("Writer", WireRole.Writer);
+            FakeCable reader = CreateFake("Reader", WireRole.Reader);
+            Terminal writerTerminal = CreateTerminal(writer, 0);
+            Terminal readerTerminal = CreateTerminal(reader, 0);
+            writerTerminal.partner = readerTerminal;
+            readerTerminal.partner = writerTerminal;
+
+            CallStart(writerTerminal);
+            CallStart(readerTerminal);
+
+            Assert.That(writerTerminal.partner, Is.SameAs(readerTerminal));
+            Assert.That(readerTerminal.partner, Is.SameAs(writerTerminal));
+            Assert.That(reader.receivedPointers[0], Is.SameAs(writer.receivedPointers[0]));
+            Assert.That(eventLog.FindAll(entry => entry.StartsWith("Reset")).Count, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void StartConnectsPartnerSetOnOneSide()
+        {
+            FakeCable writer = CreateFake("Writer", WireRole.Writer);
+            FakeCable reader = CreateFake("Reader", WireRole.Reader);
+            Terminal writerTerminal = CreateTerminal(writer, 0);
+            Terminal readerTerminal = CreateTerminal(reader, 0);
+            writerTerminal.partner = readerTerminal;
+
+            CallStart(writerTerminal);
+            CallStart(readerTerminal);
+
+            Assert.That(readerTerminal.partner, Is.SameAs(writerTerminal));
+            Assert.That(reader.receivedPointers[0], Is.SameAs(writer.receivedPointers[0]));
+            Assert.That(eventLog.FindAll(entry => entry.StartsWith("Reset")).Count, Is.EqualTo(1));
+        }
+
+        [Test]
+        public void StartWithoutPartnerDoesNothing()
+        {
+            FakeCable reader = CreateFake("Reader", WireRole.Reader);
+            Terminal terminal = CreateTerminal(reader, 0);
+
+            CallStart(terminal);
+
+            Assert.That(terminal.partner, Is.Null);
+            Assert.That(eventLog, Is.Empty);
+        }
+
+        [Test]
+        public void StartAfterBeingConnectedDoesNotReconnect()
+        {
+            FakeCable writer = CreateFake("Writer", WireRole.Writer);
+            FakeCable reader = CreateFake("Reader", WireRole.Reader);
+            Terminal writerTerminal = CreateTerminal(writer, 0);
+            Terminal readerTerminal = CreateTerminal(reader, 0);
+            writerTerminal.Connect(readerTerminal);
+            eventLog.Clear();
+
+            CallStart(readerTerminal);
+            CallStart(writerTerminal);
+
+            Assert.That(eventLog, Is.Empty);
+            Assert.That(readerTerminal.partner, Is.SameAs(writerTerminal));
+        }
+
+        [Test]
+        public void StartTakesPartnerFromExistingConnection()
+        {
+            FakeCable writer = CreateFake("Writer", WireRole.Writer);
+            FakeCable reader = CreateFake("Reader", WireRole.Reader);
+            FakeCable other = CreateFake("Other", WireRole.Reader);
+            Terminal writerTerminal = CreateTerminal(writer, 0);
+            Terminal readerTerminal = CreateTerminal(reader, 0);
+            Terminal otherTerminal = CreateTerminal(other, 0);
+            otherTerminal.Connect(readerTerminal);
+            writerTerminal.partner = readerTerminal;
+
+            CallStart(writerTerminal);
+
+            Assert.That(readerTerminal.partner, Is.SameAs(writerTerminal));
+            Assert.That(otherTerminal.partner, Is.Null);
+            Assert.That(reader.receivedPointers[0], Is.SameAs(writer.receivedPointers[0]));
+            Assert.That(other.receivedPointers[0], Is.Not.SameAs(writer.receivedPointers[0]));
+        }
+
+        [Test]
+        public void ConnectBeforeStartClearsInspectorPartnerOnBothSides()
+        {
+            FakeCable first = CreateFake("First", WireRole.Reader);
+            FakeCable second = CreateFake("Second", WireRole.Reader);
+            FakeCable other = CreateFake("Other", WireRole.Reader);
+            Terminal firstTerminal = CreateTerminal(first, 0);
+            Terminal secondTerminal = CreateTerminal(second, 0);
+            Terminal otherTerminal = CreateTerminal(other, 0);
+            firstTerminal.partner = secondTerminal;
+            secondTerminal.partner = firstTerminal;
+
+            otherTerminal.Connect(secondTerminal);
+            CallStart(firstTerminal);
+
+            Assert.That(firstTerminal.partner, Is.Null);
+            Assert.That(secondTerminal.partner, Is.SameAs(otherTerminal));
+        }
+
         // ---- ヘルパー ----
+
+        /// <summary>
+        /// TerminalのStartを呼ぶ。エディタのテストではStartが自動で呼ばれないため。
+        /// </summary>
+        private static void CallStart(Terminal terminal)
+        {
+            typeof(Terminal).GetMethod("Start", BindingFlags.Instance | BindingFlags.NonPublic).Invoke(terminal, null);
+        }
 
         private FakeCable CreateFake(string name, params WireRole[] wireRoles)
         {
