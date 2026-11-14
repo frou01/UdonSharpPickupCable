@@ -79,14 +79,14 @@ namespace frou01.UdonSharpPickupCable
         }
 
         /// <summary>
-        /// Readerへの通知。同じNetの他ケーブルがNotifyWrittenを呼んだときに呼ばれる。基底は何もしない。
+        /// 通知。同じNetの他ケーブルがNotifyWrittenを呼んだときに呼ばれる。基底は何もしない。
         /// </summary>
         public virtual void OnWritten(int wire)
         {
         }
 
         /// <summary>
-        /// 継承先で疑似ポインタに書き込んだあとに呼ぶ。通知を希望したReaderのOnWrittenを呼ぶ。
+        /// 継承先で疑似ポインタに書き込んだあとに呼ぶ。通知を希望したWireのOnWrittenを呼ぶ。
         /// </summary>
         [RecursiveMethod]
         protected void NotifyWritten(int wire)
@@ -104,7 +104,7 @@ namespace frou01.UdonSharpPickupCable
         }
 
         /// <summary>
-        /// thisのwireの、書き込みの通知を受けるReaderの一覧を差し替える。他のCableから呼ばれるのでpublic。
+        /// thisのwireの、書き込みの通知を受けるWireの一覧を差し替える。
         /// </summary>
         protected void SetWrittenListeners(int wire, DataList listenerWireTokens)
         {
