@@ -14,11 +14,6 @@ namespace frou01.UdonSharpPickupCable.Samples
         private const int WireIndex = 0;
 
         /// <summary>
-        /// trueならWriterとしてvalueToWriteを書き込む。
-        /// </summary>
-        public bool isWriter;
-
-        /// <summary>
         /// Writerがいないときの値
         /// </summary>
         public float defaultValue;
@@ -40,20 +35,10 @@ namespace frou01.UdonSharpPickupCable.Samples
             RequestRefresh(WireIndex);
         }
 
-        public override bool IsWriter(int wire)
-        {
-            return isWriter;
-        }
-
-        public override void OnNetChangedWriter(int wire, Array pointer)
+        public override void OnNetChanged(int wire, Array pointer)
         {
             this.pointer = (float[])pointer;
-            this.pointer[0] = valueToWrite;
-        }
-
-        public override void OnNetChangedReader(int wire, Array pointer)
-        {
-            this.pointer = (float[])pointer;
+            if (valueToWrite != defaultValue) this.pointer[0] = valueToWrite;
         }
 
         protected override void ResetToDefault(int wire, Array pointer)

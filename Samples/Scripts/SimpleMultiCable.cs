@@ -12,13 +12,6 @@ namespace frou01.UdonSharpPickupCable.Samples
     public class SimpleMultiCable : Cable
     {
         private const int WireCount = 4;
-        /// <summary>
-        /// trueならWriterとしてvalueToWriteを書き込む。
-        /// </summary>
-        public bool isWriter_0;
-        public bool isWriter_1;
-        public bool isWriter_2;
-        public bool isWriter_3;
 
         /// <summary>
         /// Writerがいないときの値
@@ -54,59 +47,24 @@ namespace frou01.UdonSharpPickupCable.Samples
             }
         }
 
-        public override bool IsWriter(int wire)
+        public override void OnNetChanged(int wire, Array pointer)
         {
             switch (wire)
             {
                 case 0:
-                    return isWriter_0;
-                case 1:
-                    return isWriter_1;
-                case 2:
-                    return isWriter_2;
-                case 3:
-                    return isWriter_3;
-            }
-            return false;
-        }
-
-        public override void OnNetChangedWriter(int wire, Array pointer)
-        {
-            switch (wire)
-            {
-                case 0:
-                    ((float[])pointer)[0] = valueToWrite_0;
+                    if (valueToWrite_0 != defaultValue_0) ((float[])pointer)[0] = valueToWrite_0;
                     this.pointer_0 = (float[])pointer;
                     break;
                 case 1:
-                    ((float[])pointer)[0] = valueToWrite_1;
+                    if (valueToWrite_1 != defaultValue_1) ((float[])pointer)[0] = valueToWrite_1;
                     this.pointer_1 = (float[])pointer;
                     break;
                 case 2:
-                    ((int[])pointer)[0] = valueToWrite_2;
+                    if (valueToWrite_2 != defaultValue_2) ((int[])pointer)[0] = valueToWrite_2;
                     this.pointer_2 = (int[])pointer;
                     break;
                 case 3:
-                    ((UdonSharpBehaviour[])pointer)[0] = valueToWrite_3;
-                    this.pointer_3 = (UdonSharpBehaviour[])pointer;
-                    break;
-            }
-        }
-
-        public override void OnNetChangedReader(int wire, Array pointer)
-        {
-            switch (wire)
-            {
-                case 0:
-                    this.pointer_0 = (float[])pointer;
-                    break;
-                case 1:
-                    this.pointer_1 = (float[])pointer;
-                    break;
-                case 2:
-                    this.pointer_2 = (int[])pointer;
-                    break;
-                case 3:
+                    if (valueToWrite_3 != defaultValue_3) ((UdonSharpBehaviour[])pointer)[0] = valueToWrite_3;
                     this.pointer_3 = (UdonSharpBehaviour[])pointer;
                     break;
             }

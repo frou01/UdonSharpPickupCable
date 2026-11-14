@@ -25,49 +25,53 @@ namespace frou01.UdonSharpPickupCable
         [NonSerialized] protected object[] currentPointers;
 
         /// <summary>
-        /// Wireごとに、書き込みの通知を受けるReaderのCable。
+        /// Wireごとに、書き込みの通知を受けるCable。
         /// </summary>
         [NonSerialized] protected DataList perWireListenerWireTokens;//index this.wire, WireToken
 
+
+
         /// <summary>
-        /// wireがWriterかどうか。基底はfalse。
+        /// 自身の配送元用ポインタを返す。キャッシュされてなければ生成する。
         /// </summary>
-        public virtual bool IsWriter(int wire)
+        public object[] _GetSourcePointers()
         {
-            return false;
+            if (sourcePointersCache == null)
+            {
+                sourcePointersCache = CreateSourcePointers();
+            }
+
+            return sourcePointersCache;
         }
 
+        protected virtual object[] CreateSourcePointers()
+        {
+            return new object[0];//基底では空配列を返す。繋がる機器を規定するクラスでポインタを作る。
+        }
 
         /// <summary>
-        /// Reader/Writer共通 pointerの要素を、このCableのwireのデフォルト値で上書きする。
+        /// Pointerの要素を、このCableのwireのデフォルト値で上書きする。
         /// </summary>
         protected virtual void ResetToDefault(int wire, Array pointer)
         {
-            // 基底では何もしない。繋がる機器を規定するクラスで、pointerの要素をwireのデフォルト値で上書きする。
+            // 基底では何もしない。必要ならpointerの要素をwireのデフォルト値で上書きする。
         }
 
         /// <summary>
-        /// Writerへの通知。pointerへの参照を差し替えて、すぐ書き込む。基底は何もしない。
+        /// 自身にWireに対応する配送元用疑似ポインタがあれば、Net変更時に呼ばれる。必要ならここでポインタを保持する。基底は何もしない。
         /// </summary>
-        public virtual void OnNetChangedWriter(int wire, Array pointer)
-        {
-        }
-
-        /// <summary>
-        /// Readerへの通知。pointerへの参照を差し替える。基底は何もしない。
-        /// </summary>
-        public virtual void OnNetChangedReader(int wire, Array pointer)
+        public virtual void OnNetChanged(int wire, Array pointer)
         {
         }
         /// <summary>
-        /// Reader/Writerへの共通通知。Netが確定したタイミングで呼ばれる。
+        /// Netが確定したタイミングで呼ばれる通知。
         /// </summary>
         public virtual void PostNetChanged(int wire)
         {
         }
 
         /// <summary>
-        /// wireがReaderのとき、Writerの書き込みの通知を受けるかどうか。基底はfalse。配り直しのときに読まれる。
+        /// wireに対する書き込みの通知を受けるかどうか。基底はfalse。配り直しのときに読まれる。
         /// </summary>
         public virtual bool WantsWrittenNotification(int wire)
         {
@@ -75,14 +79,14 @@ namespace frou01.UdonSharpPickupCable
         }
 
         /// <summary>
-        /// Readerへの通知。同じNetのWriterがNotifyWrittenを呼んだときに呼ばれる。基底は何もしない。
+        /// Readerへの通知。同じNetの他ケーブルがNotifyWrittenを呼んだときに呼ばれる。基底は何もしない。
         /// </summary>
         public virtual void OnWritten(int wire)
         {
         }
 
         /// <summary>
-        /// 継承先のWriterが、疑似ポインタに書き込んだあとに呼ぶ。通知を希望したReaderにOnWrittenを呼ぶ。
+        /// 継承先で疑似ポインタに書き込んだあとに呼ぶ。通知を希望したReaderのOnWrittenを呼ぶ。
         /// </summary>
         [RecursiveMethod]
         protected void NotifyWritten(int wire)
@@ -94,6 +98,7 @@ namespace frou01.UdonSharpPickupCable
                 DataList wireToken = listenerWireTokens[idx].DataList;
                 Cable readerCable = (Cable)wireToken[0].Reference;
                 int readerWire = wireToken[1].Int;
+                if (readerCable == this && readerWire == wire) continue;//呼び出し元には通知しない
                 readerCable.OnWritten(readerWire);
             }
         }
@@ -101,7 +106,7 @@ namespace frou01.UdonSharpPickupCable
         /// <summary>
         /// thisのwireの、書き込みの通知を受けるReaderの一覧を差し替える。他のCableから呼ばれるのでpublic。
         /// </summary>
-        public void SetWrittenListeners(int wire, DataList listenerWireTokens)
+        protected void SetWrittenListeners(int wire, DataList listenerWireTokens)
         {
             if (perWireListenerWireTokens == null) perWireListenerWireTokens = new DataList();
             if (perWireListenerWireTokens.Count <= wire)
@@ -112,24 +117,6 @@ namespace frou01.UdonSharpPickupCable
                 }
             }
             perWireListenerWireTokens[wire] = listenerWireTokens;
-        }
-
-        /// <summary>
-        /// 自身の配送元用ポインタを返す。キャッシュされてなければ生成する。
-        /// </summary>
-        public object[] _GetSourcePointers()
-        {
-            if(sourcePointersCache == null)
-            {
-                sourcePointersCache = CreateSourcePointers();
-            }
-
-            return sourcePointersCache;
-        }
-
-        protected virtual object[] CreateSourcePointers()
-        {
-            return new object[0];//基底では空配列を返す。繋がる機器を規定するクラスでポインタを作る。
         }
 
         /// <summary>
@@ -195,7 +182,6 @@ namespace frou01.UdonSharpPickupCable
 
             DataList visitedWireTokens = new DataList();
             DataList queuedWireTokens = new DataList();
-            DataList readerPointerTokens = new DataList();
             DataList sourcePointerOwnerCableTokens = new DataList();
             DataList listenerWireTokens = new DataList();
 
@@ -239,7 +225,7 @@ namespace frou01.UdonSharpPickupCable
 
                 queuedWireTokens.RemoveAt(0);
 
-                //配送元用ポインタの取得を試行、存在すればReader/Writerに振り分け。
+                //配送元用ポインタの取得を試行。
                 object[] sourcePointers = currentCable._GetSourcePointers();
                 if (sourcePointers.Length <= currentWire) continue;
                 if (sourcePointers[currentWire] == null) continue;
@@ -250,14 +236,8 @@ namespace frou01.UdonSharpPickupCable
                     currentCable.ResetToDefault(currentWire, (Array)nextPointer);
                 }
                 sourcePointerOwnerCableTokens.Add(currentWireToken);
-                if (currentCable.IsWriter(currentWire))
-                {
-                    currentCable.OnNetChangedWriter(currentWire, (Array)nextPointer);//nextPointerはこの時点で確定しているので、この時点で次に振るポインタに書き込みを実施してもらう
-                }
-                else
-                {
-                    readerPointerTokens.Add(currentWireToken);
-                }
+
+
                 if (currentCable.WantsWrittenNotification(currentWire))
                 {
                     listenerWireTokens.Add(currentWireToken);
@@ -265,15 +245,7 @@ namespace frou01.UdonSharpPickupCable
 
             }
 
-            //事前に抽出しておいたReaderのNet初期化後読み出し用Hookを呼ぶ。
-            for (int idx = 0; idx < readerPointerTokens.Count; idx++)
-            {
-                DataList currentWireToken = (DataList)readerPointerTokens[idx];
-                Cable currentCable = (Cable)currentWireToken[0].Reference;
-                int currentWire = (int)currentWireToken[1];
-                currentCable.OnNetChangedReader(currentWire, (Array)nextPointer);
-            }
-            //Net全体にポインタを配る。
+            //Net全体にポインタを配る。(デバッグ用途)
             for (int idx = 0; idx < visitedWireTokens.Count; idx++)
             {
                 DataList currentWireToken = (DataList)visitedWireTokens[idx];
@@ -282,12 +254,13 @@ namespace frou01.UdonSharpPickupCable
                 currentCable.SetCurrentPointer(currentWire, nextPointer);
             }
 
-            //SetWrittenListenersで書き込み通知を受けるWireを配る。これにより、WriterがNotifyWrittenを呼ぶと、それぞれのOnWrittenが呼ばれる。
+            //SetWrittenListenersで書き込み通知を受けるWireを配る。これにより、Cableが書き込み時などにNotifyWrittenを呼ぶと、それぞれのOnWrittenが呼ばれる。
             for (int idx = 0; idx < sourcePointerOwnerCableTokens.Count; idx++)
             {
                 DataList currentWireToken = (DataList)sourcePointerOwnerCableTokens[idx];
                 Cable currentCable = (Cable)currentWireToken[0].Reference;
                 int currentWire = (int)currentWireToken[1];
+                currentCable.OnNetChanged(currentWire, (Array)nextPointer);
                 currentCable.SetWrittenListeners(currentWire, listenerWireTokens);
             }
 
