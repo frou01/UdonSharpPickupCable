@@ -47,7 +47,7 @@ namespace frou01.UdonSharpPickupCable.Samples
             }
         }
 
-        public override void OnNetChanged(int wire, Array pointer)
+        protected override void OnNetChanged(int wire, Array pointer)
         {
             switch (wire)
             {

@@ -35,7 +35,7 @@ namespace frou01.UdonSharpPickupCable.Samples
             RequestRefresh(WireIndex);
         }
 
-        public override void OnNetChanged(int wire, Array pointer)
+        protected override void OnNetChanged(int wire, Array pointer)
         {
             this.pointer = (float[])pointer;
             if (valueToWrite != defaultValue) this.pointer[0] = valueToWrite;

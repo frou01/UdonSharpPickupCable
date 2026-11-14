@@ -60,20 +60,20 @@ namespace frou01.UdonSharpPickupCable
         /// <summary>
         /// 自身にWireに対応する配送元用疑似ポインタがあれば、Net変更時に呼ばれる。必要ならここでポインタを保持する。基底は何もしない。
         /// </summary>
-        public virtual void OnNetChanged(int wire, Array pointer)
+        protected virtual void OnNetChanged(int wire, Array pointer)
         {
         }
         /// <summary>
         /// Netが確定したタイミングで呼ばれる通知。
         /// </summary>
-        public virtual void PostNetChanged(int wire)
+        protected virtual void PostNetChanged(int wire)
         {
         }
 
         /// <summary>
         /// wireに対する書き込みの通知を受けるかどうか。基底はfalse。配り直しのときに読まれる。
         /// </summary>
-        public virtual bool WantsWrittenNotification(int wire)
+        protected virtual bool WantsWrittenNotification(int wire)
         {
             return false;
         }
@@ -81,7 +81,7 @@ namespace frou01.UdonSharpPickupCable
         /// <summary>
         /// 通知。同じNetの他ケーブルがNotifyWrittenを呼んだときに呼ばれる。基底は何もしない。
         /// </summary>
-        public virtual void OnWritten(int wire)
+        protected virtual void OnWritten(int wire)
         {
         }
 
@@ -120,9 +120,9 @@ namespace frou01.UdonSharpPickupCable
         }
 
         /// <summary>
-        /// thisのwireのcurrentPointersをpointerにする。Netの全メンバーについて、他のCableから呼ばれるのでpublic。
+        /// thisのwireのcurrentPointersをpointerにする。
         /// </summary>
-        public void SetCurrentPointer(int wire, object pointer)
+        protected void SetCurrentPointer(int wire, object pointer)
         {
             if (currentPointers == null) currentPointers = new object[wire + 1];
             else if (currentPointers.Length <= wire)
