@@ -28,8 +28,8 @@ namespace frou01.UdonSharpPickupCable.Tests
         [Test]
         public void ReaderSeesWriterValueAfterConnect()
         {
-            SimpleFloatCable writer = CreateCable("Writer", true, 100f);
-            SimpleFloatCable reader = CreateCable("Reader", false, 0f);
+            SimpleFloatCable writer = CreateCable("Writer", 100f);
+            SimpleFloatCable reader = CreateCable("Reader", 0f);
 
             CreateTerminal(writer).Connect(CreateTerminal(reader));
 
@@ -40,9 +40,10 @@ namespace frou01.UdonSharpPickupCable.Tests
         [Test]
         public void ReaderReturnsToDefaultAfterDisconnect()
         {
-            SimpleFloatCable writer = CreateCable("Writer", true, 100f);
-            SimpleFloatCable reader = CreateCable("Reader", false, 0f);
+            SimpleFloatCable writer = CreateCable("Writer", 100f);
+            SimpleFloatCable reader = CreateCable("Reader", 0f);
             reader.defaultValue = 5f;
+            reader.valueToWrite = 5f; // デフォルト値と同じなので書かない
             Terminal readerTerminal = CreateTerminal(reader);
             CreateTerminal(writer).Connect(readerTerminal);
 
@@ -55,11 +56,11 @@ namespace frou01.UdonSharpPickupCable.Tests
         [Test]
         public void StoppingWriterReturnsNetToDefault()
         {
-            SimpleFloatCable writer = CreateCable("Writer", true, 100f);
-            SimpleFloatCable reader = CreateCable("Reader", false, 0f);
+            SimpleFloatCable writer = CreateCable("Writer", 100f);
+            SimpleFloatCable reader = CreateCable("Reader", 0f);
             CreateTerminal(writer).Connect(CreateTerminal(reader));
 
-            writer.isWriter = false;
+            writer.valueToWrite = writer.defaultValue; // デフォルト値と同じにすると書かなくなる
             writer.RequestRefresh(0);
 
             Assert.That(reader.pointer[0], Is.EqualTo(0f));
@@ -68,7 +69,7 @@ namespace frou01.UdonSharpPickupCable.Tests
         [Test]
         public void DebugLogShowsNullBeforeFirstRefresh()
         {
-            SimpleFloatCable cable = CreateCable("Cable", false, 0f);
+            SimpleFloatCable cable = CreateCable("Cable", 0f);
 
             LogAssert.Expect(LogType.Log, new Regex("currentPointers is null"));
             cable._DebugLogCurrentPointers();
@@ -77,8 +78,8 @@ namespace frou01.UdonSharpPickupCable.Tests
         [Test]
         public void DebugLogShowsValuesAndSameHashForSharedArray()
         {
-            SimpleFloatCable writer = CreateCable("Writer", true, 100f);
-            SimpleFloatCable reader = CreateCable("Reader", false, 0f);
+            SimpleFloatCable writer = CreateCable("Writer", 100f);
+            SimpleFloatCable reader = CreateCable("Reader", 0f);
             CreateTerminal(writer).Connect(CreateTerminal(reader));
             string hash = "hash=" + reader.pointer.GetHashCode() + @" values=\[100\]";
 
@@ -88,13 +89,15 @@ namespace frou01.UdonSharpPickupCable.Tests
             reader._DebugLogCurrentPointers();
         }
 
-        private SimpleFloatCable CreateCable(string name, bool isWriter, float valueToWrite)
+        /// <summary>
+        /// SimpleFloatCableは、valueToWriteがデフォルト値（0）と違えば書く。
+        /// </summary>
+        private SimpleFloatCable CreateCable(string name, float valueToWrite)
         {
             GameObject cableObject = new GameObject(name);
             cableObject.transform.SetParent(root.transform);
             SimpleFloatCable cable = cableObject.AddComponent<SimpleFloatCable>();
             cable.terminals = new Terminal[0];
-            cable.isWriter = isWriter;
             cable.valueToWrite = valueToWrite;
             return cable;
         }

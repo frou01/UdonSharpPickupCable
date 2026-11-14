@@ -117,19 +117,21 @@ namespace frou01.UdonSharpPickupCable.Tests
         // ---- 順番 ----
 
         [Test]
-        public void ResetThenWritersThenReadersEvenWhenStartingFromReader()
+        public void ResetThenOnNetChangedForAllThenPost()
         {
-            // 探索の順番ではReaderが先になるので、通知を分けていないと順番が崩れる
+            // 読む側が探索で先に見つかっても、PostNetChangedの時点では書く側の値が入っている
             FakeCable reader = CreateFake("Reader", WireRole.Reader);
             FakeCable writer = CreateFake("Writer", WireRole.Writer);
+            writer.valueToWrite = 100f;
             Mate(CreateTerminal(reader, 0), CreateTerminal(writer, 0));
 
             reader.RequestRefresh(0);
 
             Assert.That(eventLog, Is.EqualTo(new[]
             {
-                "Reset:Reader:0", "Writer:Writer:0", "Reader:Reader:0", "Post:Reader:0", "Post:Writer:0",
+                "Reset:Reader:0", "Reader:Reader:0", "Writer:Writer:0", "Post:Reader:0", "Post:Writer:0",
             }));
+            Assert.That(reader.valuesAtPost[0], Is.EqualTo(100f));
         }
 
         [Test]
@@ -426,6 +428,37 @@ namespace frou01.UdonSharpPickupCable.Tests
         }
 
         [Test]
+        public void NotifyWrittenReachesOtherWritersThatWantIt()
+        {
+            FakeCable first = CreateFake("First", WireRole.Writer);
+            FakeCable second = CreateFake("Second", WireRole.Writer);
+            first.wantsWritten = true;
+            second.wantsWritten = true;
+            Mate(CreateTerminal(first, 0), CreateTerminal(second, 0));
+            first.RequestRefresh(0);
+            eventLog.Clear();
+
+            first.WriteAndNotify(0, 200f);
+
+            Assert.That(eventLog, Is.EqualTo(new[] { "Written:Second:0" }));
+        }
+
+        [Test]
+        public void NotifyWrittenReachesOtherWireOfSameCable()
+        {
+            // ターミネーターで同じCableのWire 0とWire 1をつなぐ
+            FakeCable cable = CreateFake("Cable", WireRole.Reader, WireRole.Reader);
+            cable.wantsWritten = true;
+            Mate(CreateTerminal(cable, 0), CreateTerminal(cable, 1));
+            cable.RequestRefresh(0);
+            eventLog.Clear();
+
+            cable.WriteAndNotify(0, 200f);
+
+            Assert.That(eventLog, Is.EqualTo(new[] { "Written:Cable:1" }));
+        }
+
+        [Test]
         public void NotifyWrittenPassesWireNumberOfReader()
         {
             FakeCable writer = CreateFake("Writer", WireRole.Writer);
@@ -688,11 +721,16 @@ namespace frou01.UdonSharpPickupCable.Tests
     /// </summary>
     public class FakeCable : Cable
     {
+        /// <summary>
+        /// Cableの基底にはWriter / Readerの区別はない。テストの中で、OnNetChangedで書くかどうかを表す。
+        /// </summary>
         public enum WireRole
         {
             /// <summary>機器がつながっていない。自分の配列を持たない。</summary>
             None,
+            /// <summary>OnNetChangedで書かない。</summary>
             Reader,
+            /// <summary>OnNetChangedでvalueToWriteを書く。</summary>
             Writer,
         }
 
@@ -765,22 +803,15 @@ namespace frou01.UdonSharpPickupCable.Tests
             return currentPointers[wire];
         }
 
-        public override bool IsWriter(int wire)
+        /// <summary>
+        /// Writerの役割のWireは、ここでvalueToWriteを書く。記録はWriter / Readerの役割の名前で残す。
+        /// </summary>
+        public override void OnNetChanged(int wire, Array pointer)
         {
-            return wire < wireRoles.Length && wireRoles[wire] == WireRole.Writer;
-        }
-
-        public override void OnNetChangedWriter(int wire, Array pointer)
-        {
-            Record("Writer", wire);
+            bool isWriter = wireRoles[wire] == WireRole.Writer;
+            Record(isWriter ? "Writer" : "Reader", wire);
             receivedPointers[wire] = pointer;
-            ((float[])pointer)[0] = valueToWrite;
-        }
-
-        public override void OnNetChangedReader(int wire, Array pointer)
-        {
-            Record("Reader", wire);
-            receivedPointers[wire] = pointer;
+            if (isWriter) ((float[])pointer)[0] = valueToWrite;
         }
 
         public override void PostNetChanged(int wire)
