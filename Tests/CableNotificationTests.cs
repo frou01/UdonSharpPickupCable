@@ -806,7 +806,7 @@ namespace frou01.UdonSharpPickupCable.Tests
         /// <summary>
         /// Writerの役割のWireは、ここでvalueToWriteを書く。記録はWriter / Readerの役割の名前で残す。
         /// </summary>
-        public override void OnNetChanged(int wire, Array pointer)
+        protected override void OnNetChanged(int wire, Array pointer)
         {
             bool isWriter = wireRoles[wire] == WireRole.Writer;
             Record(isWriter ? "Writer" : "Reader", wire);
@@ -814,7 +814,7 @@ namespace frou01.UdonSharpPickupCable.Tests
             if (isWriter) ((float[])pointer)[0] = valueToWrite;
         }
 
-        public override void PostNetChanged(int wire)
+        protected override void PostNetChanged(int wire)
         {
             Record("Post", wire);
             currentPointersAtPost[wire] = currentPointers[wire];
@@ -829,12 +829,12 @@ namespace frou01.UdonSharpPickupCable.Tests
             }
         }
 
-        public override bool WantsWrittenNotification(int wire)
+        protected override bool WantsWrittenNotification(int wire)
         {
             return wantsWritten;
         }
 
-        public override void OnWritten(int wire)
+        protected override void OnWritten(int wire)
         {
             Record("Written", wire);
         }
