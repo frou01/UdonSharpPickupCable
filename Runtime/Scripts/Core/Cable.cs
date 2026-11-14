@@ -258,6 +258,10 @@ namespace frou01.UdonSharpPickupCable
                 {
                     readerPointerTokens.Add(currentWireToken);
                 }
+                if (currentCable.WantsWrittenNotification(currentWire))
+                {
+                    listenerWireTokens.Add(currentWireToken);
+                }
 
             }
 
@@ -268,10 +272,6 @@ namespace frou01.UdonSharpPickupCable
                 Cable currentCable = (Cable)currentWireToken[0].Reference;
                 int currentWire = (int)currentWireToken[1];
                 currentCable.OnNetChangedReader(currentWire, (Array)nextPointer);
-                if(currentCable.WantsWrittenNotification(currentWire))
-                {
-                    listenerWireTokens.Add(currentWireToken);
-                }
             }
             //Net全体にポインタを配る。
             for (int idx = 0; idx < visitedWireTokens.Count; idx++)
