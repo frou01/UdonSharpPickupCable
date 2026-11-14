@@ -92,9 +92,17 @@ namespace frou01.UdonSharpPickupCable
         /// </summary>
         public Terminal partner;
 
+        bool connectionInitiated = false;
         void Start()
         {
-
+            if (!connectionInitiated && partner != null)
+            {
+                Terminal initialPartner = partner;
+                partner = null;
+                if (initialPartner.partner == this) initialPartner.partner = null;
+                Connect(initialPartner);
+            }
+            connectionInitiated = true;
         }
 
         /// <summary>
@@ -112,7 +120,7 @@ namespace frou01.UdonSharpPickupCable
             {
                 this._Disconnect();
             }
-            if(other.partner)
+            if (other.partner)
             {
                 other._Disconnect();
             }
@@ -122,6 +130,8 @@ namespace frou01.UdonSharpPickupCable
             {
                 this.cable.RequestRefresh(wire);
             }
+            connectionInitiated = true;
+            other.connectionInitiated = true;
         }
 
         /// <summary>
