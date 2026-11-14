@@ -38,7 +38,6 @@ VRChat ワールド向けの、手で抜き差しできる多芯ケーブルの�
 | Pin | Terminal の中の接点。相手の**同じ番号**の Pin とつながる |
 | Net | 電気的につながっている Wire の集まり |
 | 疑似ポインタ | Net で共有する値の入れ物（`float[]` などの配列） |
-| Writer / Reader | 疑似ポインタに書く Wire と、読むだけの Wire |
 
 ## 基本の使い方
 
@@ -93,8 +92,10 @@ terminalA._Disconnect();
 ```csharp
 public class MyCable : Cable
 {
-    public bool isWriter;
     public float defaultValue;
+
+    // 今書いているか、書いている値。Net が変わったときに書き直すために覚えておく
+    public bool isWriting;
     public float valueToWrite;
 
     [NonSerialized] public float[] pointer;
@@ -114,66 +115,80 @@ public class MyCable : Cable
         return sourcePointers;
     }
 
-    public override bool IsWriter(int wire)
-    {
-        return isWriter;
-    }
-
     // 要素だけを書き換える。配列を作り直さないこと
     protected override void ResetToDefault(int wire, Array pointer)
     {
         ((float[])pointer)[0] = defaultValue;
     }
 
-    public override void OnNetChangedWriter(int wire, Array pointer)
+    // 参照を差し替える。書いている Cable はここで書き直す
+    public override void OnNetChanged(int wire, Array pointer)
     {
         this.pointer = (float[])pointer;
-        this.pointer[0] = valueToWrite;
+        if (isWriting) this.pointer[0] = valueToWrite;
     }
 
-    public override void OnNetChangedReader(int wire, Array pointer)
+    // 書き始める・値を変える
+    public void Write(float value)
     {
-        this.pointer = (float[])pointer;
+        isWriting = true;
+        valueToWrite = value;
+        if (pointer != null) pointer[0] = value;
+    }
+
+    // 書くのをやめる。配り直して、Net の値をデフォルトか、ほかに書いている Cable の値に戻す
+    public void StopWriting()
+    {
+        isWriting = false;
+        RequestRefresh(0);
     }
 }
 ```
 
 値を読むときは、受け取った `pointer` を直接読みます。クラスのメンバを辿らないので、毎フレーム読んでも負荷が小さく済みます。
 
+書くか読むかの区別はありません。配列を持つ Cable は、どれも同じ配列に書くことも読むこともできます。誰がいつ書くかは、継承先で決めます。
+
+### Net が変わったときの流れ
+
+1. Net の中を探索して、配列を持つ Wire を集めます。
+2. 最初に見つけた配列を Net の疑似ポインタにして、その持ち主の `ResetToDefault` で値をデフォルトに戻します。
+3. 配列を持つ Wire それぞれに `OnNetChanged` を呼びます。
+4. 配列を持つ Wire それぞれに `PostNetChanged` を呼びます。
+
+`OnNetChanged` は1つずつ順番に呼ばれるので、その時点ではほかの Cable がまだ書いていないことがあります。**書くのは `OnNetChanged`、読むのは `PostNetChanged` から**にすると、全員が書いたあとの値を読めます。
+
 ### オーバーライドできるメソッド
 
 | メソッド | 呼ばれるとき・役割 |
 |---|---|
 | `CreateSourcePointers()` | 初めて必要になったときに1回。Wire ごとの配列を作る。機器がつながっていない Wire は `null` にする |
-| `IsWriter(wire)` | その Wire が Writer かどうかを返す |
-| `ResetToDefault(wire, pointer)` | Net の配り直しの最初に1回。`pointer` の要素をデフォルト値で上書きする |
-| `OnNetChangedWriter(wire, pointer)` | Writer への通知。参照を差し替えて、すぐ書き込む |
-| `OnNetChangedReader(wire, pointer)` | Reader への通知。参照を差し替える |
-| `PostNetChanged(wire)` | Net が確定し、全員の通知が終わったあと |
+| `ResetToDefault(wire, pointer)` | Net が変わったときに1回。Net の疑似ポインタの持ち主だけが呼ばれる。`pointer` の要素をデフォルト値で上書きする |
+| `OnNetChanged(wire, pointer)` | Net が変わったとき。参照を差し替え、書く Cable はここで書く |
+| `PostNetChanged(wire)` | 全員の `OnNetChanged` が終わったあと。値を読む、接続を変える、などはここで |
 | `WantsWrittenNotification(wire)` | 書き込みの通知を受けるかどうかを返す（下記） |
 | `OnWritten(wire)` | 書き込みの通知を受けたとき（下記） |
 
 ### 気をつけること
 
-- **通知のたびに参照を差し替える:** 通知で渡される `pointer` は、Net が変わると別の配列になることがあります。
-- **配列を作り直さない:** 作り直すと、ほかの Reader が古い配列を見続けます。要素だけを書き換えます。
-- **Writer は1つの Net に1つ:** 複数あるとどちらの値が残るかは決まっていません。
+- **通知のたびに参照を差し替える:** `OnNetChanged` で渡される `pointer` は、Net が変わると別の配列になることがあります。
+- **配列を作り直さない:** 作り直すと、ほかの Cable が古い配列を見続けます。要素だけを書き換えます。
+- **Net が変わるたびに値はデフォルトに戻る:** 書き続けたい Cable は、書いているかどうかと書いている値を覚えておき、`OnNetChanged` で毎回書き直してください（例の `isWriting` と `valueToWrite`）。書くのをやめてデフォルトに戻したいときは、`RequestRefresh(wire)` を呼びます。
+- **複数の Cable が書くとき:** 最後に書いた値が残ります。どう扱うかは継承先で決めてください。
 - **同じ Net の Wire は同じ型にする:** 型の違う配列が同じ Net に来ないように配線してください。
-- **`IsWriter` を変えたら配り直す:** 書き込みをやめたときなどは、`RequestRefresh(wire)` を呼びます。
-- **接続を変えるのは `PostNetChanged` の中で:** `OnNetChangedWriter` は Net の探索の途中で呼ばれるので、そこで `Connect` / `_Disconnect` を呼ばないでください。
-- **`OnNetChanged〜` の中では引数の `pointer` を使う:** この時点で `currentPointers` はまだ古いままです。
-- **配列を作っていない Wire には通知が届かない:** `IsWriter` が true でも同じです。
+- **接続を変えるのは `PostNetChanged` の中で:** `OnNetChanged` の中で `Connect` / `_Disconnect` を呼ぶと、ほかの Cable への通知が終わる前に配り直しが始まります。
+- **配列を作っていない Wire には通知が届かない:** `CreateSourcePointers` でその Wire の配列を作ってください。
 
 ### 書き込みの通知
 
-Reader が毎フレーム読まなくても、Writer が書いたことを知る仕組みです。ランプやリレーのように、たまにしか変わらない値に向いています。毎フレーム変わる値は、Reader が Update で読むほうが軽く済みます。
+毎フレーム読まなくても、ほかの Cable が書いたことを知る仕組みです。ランプやリレーのように、たまにしか変わらない値に向いています。毎フレーム変わる値は、Update で読むほうが軽く済みます。
 
 ```csharp
-// Writer 側: 書いたあとに呼ぶ。配列に書くだけでは通知されない
+// 書いた側: 書いたあとに呼ぶ。配列に書くだけでは通知されない
 pointer[0] = value;
 NotifyWritten(0);
 
-// Reader 側: 希望した Wire にだけ届く
+// 受け取る側: 希望した Wire にだけ届く
 public override bool WantsWrittenNotification(int wire) { return true; }
 
 public override void OnWritten(int wire)
@@ -183,8 +198,9 @@ public override void OnWritten(int wire)
 ```
 
 - 通知の相手は配り直しのときに決まります。`WantsWrittenNotification` の結果をあとから変えたら、`RequestRefresh(wire)` を呼んでください。
-- Writer には届きません。
-- 1回の `NotifyWritten` で、一覧の Reader に `OnWritten` が1回ずつ呼ばれます。配線が輪になっていても、それだけでは繰り返しません。
+- `NotifyWritten` を呼んだ Wire 自身には届きません。同じ Cable の別の Wire が同じ Net にいれば、そちらには届きます。
+- `NotifyWritten` は `PostNetChanged` 以降に呼んでください。`OnNetChanged` の中では、通知の相手がまだ前の Net のままです。
+- 1回の `NotifyWritten` で、相手それぞれに `OnWritten` が1回ずつ呼ばれます。配線が輪になっていても、それだけでは繰り返しません。
 - `OnWritten` の中で別の Wire に書いて `NotifyWritten` を呼ぶこともできます。その連鎖が元の Wire に戻ってくると止まらなくなるので、そうならないようにしてください。
 
 ## 配線の例
