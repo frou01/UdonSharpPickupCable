@@ -49,6 +49,28 @@ namespace frou01.UdonSharpPickupCable
             return new object[0];//基底では空配列を返す。繋がる機器を規定するクラスでポインタを作る。
         }
 
+        private void InvokeResetToDefault(int wire, Array pointer)
+        {
+            ResetToDefault(wire, pointer);
+        }
+
+        private void InvokeOnNetChanged(int wire, Array pointer)
+        {
+            OnNetChanged(wire, pointer);
+        }
+        private void InvokePostNetChanged(int wire)
+        {
+            PostNetChanged(wire);
+        }
+        private bool InvokeWantsWrittenNotification(int wire)
+        {
+            return WantsWrittenNotification(wire);
+        }
+
+        private void InvokeOnWritten(int wire)
+        {
+            OnWritten(wire);
+        }
         /// <summary>
         /// Pointerの要素を、このCableのwireのデフォルト値で上書きする。
         /// </summary>
@@ -56,13 +78,13 @@ namespace frou01.UdonSharpPickupCable
         {
             // 基底では何もしない。必要ならpointerの要素をwireのデフォルト値で上書きする。
         }
-
         /// <summary>
         /// 自身にWireに対応する配送元用疑似ポインタがあれば、Net変更時に呼ばれる。必要ならここでポインタを保持する。基底は何もしない。
         /// </summary>
         protected virtual void OnNetChanged(int wire, Array pointer)
         {
         }
+
         /// <summary>
         /// Netが確定したタイミングで呼ばれる通知。
         /// </summary>
@@ -77,7 +99,6 @@ namespace frou01.UdonSharpPickupCable
         {
             return false;
         }
-
         /// <summary>
         /// 通知。同じNetの他ケーブルがNotifyWrittenを呼んだときに呼ばれる。基底は何もしない。
         /// </summary>
@@ -96,10 +117,10 @@ namespace frou01.UdonSharpPickupCable
             for (int idx = 0; idx < listenerWireTokens.Count; idx++)
             {
                 DataList wireToken = listenerWireTokens[idx].DataList;
-                Cable readerCable = (Cable)wireToken[0].Reference;
-                int readerWire = wireToken[1].Int;
-                if (readerCable == this && readerWire == wire) continue;//呼び出し元には通知しない
-                readerCable.OnWritten(readerWire);
+                Cable listenerCable = (Cable)wireToken[0].Reference;
+                int listenerWire = wireToken[1].Int;
+                if (listenerCable == this && listenerWire == wire) continue;//呼び出し元には通知しない
+                listenerCable.InvokeOnWritten(listenerWire);
             }
         }
 
@@ -163,8 +184,26 @@ namespace frou01.UdonSharpPickupCable
                     if (idx > 0) message += ", ";
                     message += pointer.GetValue(idx);
                 }
-                message += "]";
+                message += "]\n";
             }
+
+            message += "stored listener wires=" + perWireListenerWireTokens.Count;
+            for(int wire = 0; wire < perWireListenerWireTokens.Count; wire++)
+            {
+                message += "\n  ---";
+                DataList listenerWireTokens = perWireListenerWireTokens[wire].DataList;
+                for (int idx = 0; idx < listenerWireTokens.Count; idx++)
+                {
+                    DataList wireToken = listenerWireTokens[idx].DataList;
+                    Cable listenerCable = (Cable)wireToken[0].Reference;
+                    int listenerWire = wireToken[1].Int;
+                    if (listenerCable == this && listenerWire == wire) continue;
+
+                    message += "\n  on " + LogUtil.GetHierarchyPath(listenerCable.transform);
+                    message += "\n  wire " + listenerWire;
+                }
+            }
+            message += "\n  ---";
             LogUtil.Log(this, nameof(_DebugLogCurrentPointers), message);
         }
 
@@ -233,12 +272,11 @@ namespace frou01.UdonSharpPickupCable
                 if (nextPointer == null)
                 {
                     nextPointer = sourcePointers[currentWire];//最初に見つけた配送元用ポインタを保持、初期化しておく。
-                    currentCable.ResetToDefault(currentWire, (Array)nextPointer);
+                    currentCable.InvokeResetToDefault(currentWire, (Array)nextPointer);
                 }
                 sourcePointerOwnerCableTokens.Add(currentWireToken);
 
-
-                if (currentCable.WantsWrittenNotification(currentWire))
+                if (currentCable.InvokeWantsWrittenNotification(currentWire))
                 {
                     listenerWireTokens.Add(currentWireToken);
                 }
@@ -260,7 +298,7 @@ namespace frou01.UdonSharpPickupCable
                 DataList currentWireToken = (DataList)sourcePointerOwnerCableTokens[idx];
                 Cable currentCable = (Cable)currentWireToken[0].Reference;
                 int currentWire = (int)currentWireToken[1];
-                currentCable.OnNetChanged(currentWire, (Array)nextPointer);
+                currentCable.InvokeOnNetChanged(currentWire, (Array)nextPointer);
                 currentCable.SetWrittenListeners(currentWire, listenerWireTokens);
             }
 
@@ -270,7 +308,7 @@ namespace frou01.UdonSharpPickupCable
                 DataList currentWireToken = (DataList)sourcePointerOwnerCableTokens[idx];
                 Cable currentCable = (Cable)currentWireToken[0].Reference;
                 int currentWire = (int)currentWireToken[1];
-                currentCable.PostNetChanged(currentWire);
+                currentCable.InvokePostNetChanged(currentWire);
             }
 
 
