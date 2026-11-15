@@ -1,6 +1,6 @@
 # UdonSharpPickupCable 設計メモ
 
-2026-11-14 時点。Terminal の接続・切断と初期接続、Cable の探索・疑似ポインタの割り当て・通知、書き込みの通知、プラグ / ソケット（LUPLinker）、`terminals` の自動設定まで実装済みで、テストがある。Writer / Reader の区別はなくし、配列を持つ Wire はどれも書けるし読める（下記の「疑似ポインタの割り当てと値」）。Wire 1本（`SimpleFloatCable`）、多芯とクロス配線（`SimpleMultiCable`）は Udon 上でも動作を確認した。書き込みの通知は Udon 上では未確認。機器は `Cable` を継承して Hook を実装すればつなげるので、専用の基底クラス（MachineAdapter）は作らない。使い方は `README.md`。
+2026-11-15 時点。Terminal の接続・切断と初期接続、Cable の探索・疑似ポインタの割り当て・通知、書き込みの通知、プラグ / ソケット（LUPLinker）、`terminals` の自動設定まで実装済みで、テストがある。Writer / Reader の区別はなくし、配列を持つ Wire はどれも書けるし読める（下記の「疑似ポインタの割り当てと値」）。Wire 1本（`SimpleFloatCable`）、多芯とクロス配線（`SimpleMultiCable`）は Udon 上でも動作を確認した。書き込みの通知も Udon 上で確認した（URCR の `PassengerCarInsideCable`）。機器は `Cable` を継承して Hook を実装すればつなげるので、専用の基底クラス（MachineAdapter）は作らない。使い方は `README.md`。
 
 ## 目的
 
@@ -61,11 +61,13 @@ Udon では、他のクラスのメンバを辿ってアクセスするとオー
 - `WantsWrittenNotification(wire)`: その Wire が、書き込みの通知を受けるかどうか。基底は false
 - `OnWritten(wire)`: 同じ Net のほかの Wire が `NotifyWritten` を呼んだときに呼ばれる
 
+どれも `protected virtual`。別のインスタンスからは直接呼ばず、基底の中継（`InvokeResetToDefault` / `InvokeOnNetChanged` / `InvokePostNetChanged` / `InvokeWantsWrittenNotification` / `InvokeOnWritten`。private で override しない）を呼び、中継が this からフックを呼ぶ。U# では、継承先で override した非 public のメソッドが別のインスタンスから呼べないため（下記の「Udon で気をつけること」）。`CreateSourcePointers` は `_GetSourcePointers` の中で this から呼ぶので、中継は要らない。
+
 Cable が持つもの:
 
 - `RequestRefresh(wire)`: 書き込みをやめたときなどに呼ぶ。その Wire の Net だけ配り直す。見つけた Net（下記の visited）を返す。主にテストと確認用で、使わなくてよい
 - `_GetSourcePointers()`: 配送元用の配列を返す。なければ作る
-- `SetCurrentPointer(wire, pointer)`: `currentPointers` を更新する
+- `SetCurrentPointer(wire, pointer)`: `currentPointers` を更新する（`protected`）
 - `NotifyWritten(wire)`: 継承先が、疑似ポインタに書き込んだあとに呼ぶ（`protected`）
 - `SetWrittenListeners(wire, listeners)`: 書き込みの通知を受ける Wire の一覧を差し替える（`protected`。配り直しの中で、同じクラスの別のインスタンスから呼ぶ）
 
@@ -100,16 +102,17 @@ classDiagram
     #object[] sourcePointersCache
     #object[] currentPointers
     #DataList perWireListenerWireTokens
+    #CreateSourcePointers() object[]
     #ResetToDefault(int wire, Array pointer)
-    +OnNetChanged(int wire, Array pointer)
-    +PostNetChanged(int wire)
-    +WantsWrittenNotification(int wire) bool
-    +OnWritten(int wire)
+    #OnNetChanged(int wire, Array pointer)
+    #PostNetChanged(int wire)
+    #WantsWrittenNotification(int wire) bool
+    #OnWritten(int wire)
+    -InvokeResetToDefault / InvokeOnNetChanged / InvokePostNetChanged / InvokeWantsWrittenNotification / InvokeOnWritten
     #NotifyWritten(int wire)
     #SetWrittenListeners(int wire, DataList listeners)
-    #CreateSourcePointers() object[]
+    #SetCurrentPointer(int wire, object pointer)
     +_GetSourcePointers() object[]
-    +SetCurrentPointer(int wire, object pointer)
     +RequestRefresh(int wire) DataList
   }
   class Terminal {
@@ -302,8 +305,8 @@ pointer[0] = value;
 NotifyWritten(wire);
 
 // 受け取る側（継承先）
-public override bool WantsWrittenNotification(int wire) { return true; }
-public override void OnWritten(int wire) { /* 疑似ポインタを読む */ }
+protected override bool WantsWrittenNotification(int wire) { return true; }
+protected override void OnWritten(int wire) { /* 疑似ポインタを読む */ }
 ```
 
 - 配列に書いただけでは通知しない。`NotifyWritten` を呼んだときだけ届く。
@@ -325,12 +328,17 @@ public override void OnWritten(int wire) { /* 疑似ポインタを読む */ }
 - `DataList.Contains` と `DataToken` の `==` の比較は値ではない（「探索」を参照）。
 - ジャグ配列（`int[][]`）は使えるが、シリアライズされない。BuildProcess で非公開フィールドに入れても残らないので、初回のアクセスで作る。
 - 同じクラスの別のインスタンスの private メソッドも呼べる（`SetCurrentPointer` で確認済み）。
+- **継承先で override した非 public のメソッドは、別のインスタンスから呼べない。** エラーも出ず、何も実行されずに戻り値は既定値（false など）になる。
+  - U# は、別のインスタンスから呼ばれるメソッドを、その Udon プログラムの入口（EntryPoints）に登録する。基底の `Cable.OnNetChanged` には登録の印が付くが、継承先の override は別のメソッドとして扱われて印が付かない。override していない継承メソッドは登録される。
+  - this からの呼び出しはプログラムの中で直接飛ぶので、override したほうが呼ばれる。
+  - そこで、外からは override しない中継（`Invoke〜`）を呼び、中継が this からフックを呼ぶ。public にしても動くが、フックを外に出さないためにこうしている。
+  - エディタのテストでは C# として動くので見つからない。登録されているかは、`SerializedUdonPrograms/*.asset` の `serializedProgramCompressedBytes`（16 進の gzip）を展開して、EntryPoints の Name を見れば確かめられる。
 - Start の順番は決まっていない。ほかの Cable の配列を使うときは、作られている前提にしない。
 - 継承先で実装するものは abstract にせず virtual にする。基底の Cable をそのまま使えるようにするためで、U# の abstract を切り替える `#if` も要らない。
 - 同じインスタンスのメソッドに再入すると、`[RecursiveMethod]` がなければローカル変数が壊れる。`PostNetChanged` や `OnWritten` の中から再入しうる `RequestRefresh` と `NotifyWritten` に付けている。
 - テストはエディタ上の C# として動く。Udon 上の動作は実際に動かして確かめる。
-  - 確認済み: `protected virtual` の別インスタンス呼び出しと `object[]` から `Array` へのキャスト（`SimpleFloatCable`）。多芯（型の違う Wire が混ざる場合も）、クロス配線、Pin の数が違う相手（`SimpleMultiCable`、`Samples/Scenes/WireTest_MultiWire.unity`）。
-  - 未確認: 書き込みの通知、`RequestRefresh` と `NotifyWritten` の再入、Terminal の `Start` による初期接続、Writer / Reader の区別をなくしたあとの動作。
+  - 確認済み: `object[]` から `Array` へのキャスト（`SimpleFloatCable`）。多芯（型の違う Wire が混ざる場合も）、クロス配線、Pin の数が違う相手（`SimpleMultiCable`、`Samples/Scenes/WireTest_MultiWire.unity`）。中継を通したフックの呼び出し、Writer / Reader の区別をなくしたあとの動作、書き込みの通知（URCR の `PassengerCarInsideCable`）。
+  - 未確認: `RequestRefresh` と `NotifyWritten` の再入、Terminal の `Start` による初期接続。
 
 ## 名前（NamingConventionProposal.md との対応）
 

@@ -122,7 +122,7 @@ public class MyCable : Cable
     }
 
     // 参照を差し替える。書いている Cable はここで書き直す
-    public override void OnNetChanged(int wire, Array pointer)
+    protected override void OnNetChanged(int wire, Array pointer)
     {
         this.pointer = (float[])pointer;
         if (isWriting) this.pointer[0] = valueToWrite;
@@ -169,6 +169,8 @@ public class MyCable : Cable
 | `WantsWrittenNotification(wire)` | 書き込みの通知を受けるかどうかを返す（下記） |
 | `OnWritten(wire)` | 書き込みの通知を受けたとき（下記） |
 
+どれも `protected` です。`protected override` でオーバーライドしてください。
+
 ### 気をつけること
 
 - **通知のたびに参照を差し替える:** `OnNetChanged` で渡される `pointer` は、Net が変わると別の配列になることがあります。
@@ -178,6 +180,7 @@ public class MyCable : Cable
 - **同じ Net の Wire は同じ型にする:** 型の違う配列が同じ Net に来ないように配線してください。
 - **接続を変えるのは `PostNetChanged` の中で:** `OnNetChanged` の中で `Connect` / `_Disconnect` を呼ぶと、ほかの Cable への通知が終わる前に配り直しが始まります。
 - **配列を作っていない Wire には通知が届かない:** `CreateSourcePointers` でその Wire の配列を作ってください。
+- **別のインスタンスのメソッドを呼ぶとき（UdonSharp の制限）:** 継承先で override した public でないメソッドを別のインスタンスから呼ぶと、Udon 上では何も起きず、エラーも出ません（戻り値は false などの既定値）。上のフックは基底の Cable が中継を通して呼んでいるので、オーバーライドするだけなら気にしなくて大丈夫です。自分で同じような仕組みを作るときは、public にするか、override しないメソッドを中継にして、その中から this のメソッドを呼んでください。
 
 ### 書き込みの通知
 
@@ -189,9 +192,9 @@ pointer[0] = value;
 NotifyWritten(0);
 
 // 受け取る側: 希望した Wire にだけ届く
-public override bool WantsWrittenNotification(int wire) { return true; }
+protected override bool WantsWrittenNotification(int wire) { return true; }
 
-public override void OnWritten(int wire)
+protected override void OnWritten(int wire)
 {
     // pointer を読む
 }
@@ -272,7 +275,7 @@ Cable の `_DebugLogCurrentPointers()` を呼ぶと、Wire ごとの疑似ポイ
 | 芯が1本のケーブル | 済み | 済み |
 | 多芯（型の混在）、クロス配線、Pin の数が違う相手 | 済み | 済み |
 | 分岐、スイッチ、リレー | 済み | 未確認 |
-| 書き込みの通知 | 済み | 未確認 |
+| 書き込みの通知 | 済み | 済み |
 | 接続できるプラグの制限 | なし | 未確認 |
 
 ## 今後の予定
